@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Amandier Chef - Tamagotchi Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;700&family=Gochi+Hand&display=swap');
+        
+        :root {
+            --toma-yellow: #FFEA00;
+            --toma-pink: #FF85A2;
+            --toma-blue: #4CC9F0;
+            --toma-dark: #2B2D42;
+            --toma-bg: #E0FBFC;
+        }
+
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background-color: var(--toma-bg);
+            background-image: radial-gradient(var(--toma-blue) 1px, transparent 1px);
+            background-size: 20px 20px;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        /* L'écran de la console */
+        .game-border {
+            border: 12px solid var(--toma-dark);
+            border-radius: 50px;
+            background: white;
+            box-shadow: 0 20px 0 var(--toma-blue), 0 30px 50px rgba(0,0,0,0.15);
+            position: relative;
+        }
+
+        /* Bulles de texte style BD rétro */
+        .bubble {
+            background: white;
+            border: 4px solid var(--toma-dark);
+            border-radius: 20px;
+            position: relative;
+            box-shadow: 4px 4px 0px var(--toma-dark);
+        }
+
+        .bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -15px;
+            right: 40px;
+            border-width: 15px 15px 0;
+            border-style: solid;
+            border-color: var(--toma-dark) transparent;
+        }
+
+        /* Bon de commande (Note de cuisine) */
+        .kitchen-note {
+            background: #fff9c4;
+            border: 2px solid #fbc02d;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-family: 'Gochi Hand', cursive;
+            transform: rotate(-1deg);
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.1);
+            position: relative;
+        }
+        .kitchen-note::before {
+            content: '📌';
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 14px;
+        }
+
+        /* Boutons rebondis */
+        .toma-btn {
+            background: var(--toma-yellow);
+            border: 4px solid var(--toma-dark);
+            border-radius: 25px;
+            box-shadow: 0 6px 0 var(--toma-dark);
+            transition: all 0.1s;
+            color: var(--toma-dark);
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .toma-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 var(--toma-dark);
+        }
+
+        .toma-btn.selected {
+            background: var(--toma-pink);
+            color: white;
+        }
+
+        /* Jauge de patience pixels */
+        .patience-container {
+            height: 14px;
+            background: #eee;
+            border: 3px solid var(--toma-dark);
+            border-radius: 8px;
+            overflow: hidden;
+            width: 120px;
+        }
+        #patience-fill {
+            height: 100%;
+            background: var(--toma-pink);
+            width: 100%;
+        }
+
+        .character-bounce { animation: bounce 1.5s infinite ease-in-out; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-10px) rotate(2deg); } }
+
+        /* Animations de score flottant */
+        .tip-float, .cost-float {
+            position: absolute;
+            font-weight: 900;
+            font-size: 1.5rem;
+            pointer-events: none;
+            z-index: 150;
+            text-shadow: 2px 2px 0px white, -2px -2px 0px white;
+            animation: tipUp 1.2s forwards ease-out;
+        }
+        .tip-float { color: #2ecc71; }
+        .cost-float { color: #e74c3c; }
+
+        @keyframes tipUp {
+            0% { transform: translateY(0) scale(0.5); opacity: 0; }
+            30% { transform: translateY(-30px) scale(1.2); opacity: 1; }
+            100% { transform: translateY(-100px) scale(1); opacity: 0; }
+        }
+
+        .overlay { 
+            background: var(--toma-bg); 
+            position: absolute; 
+            inset: 0; 
+            z-index: 200; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            text-align: center; 
+            padding: 2rem; 
+        }
+
+        input {
+            border: 4px solid var(--toma-dark) !important;
+            border-radius: 15px !important;
+            background: #fff !important;
+        }
+
+        .handwritten {
+            font-family: 'Gochi Hand', cursive;
+        }
+
+        
+        /* Système de File d'attente */
+        .queue-wrapper {
+            display: flex;
+            gap: 30px;
+            transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            width: max-content;
+        }
+
+        .client-slot {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-width: 110px;
+            opacity: 0.3;
+            transform: scale(0.85);
+            transition: all 0.4s ease;
+        }
+
+        .client-slot.active {
+            opacity: 1;
+            transform: scale(1.1);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="share-toast" class="fixed top-10 left-1/2 -translate-x-1/2 bg-black text-white px-6 py-3 rounded-full font-bold opacity-0 transition-opacity z-[1000] pointer-events-none">Copié ! 📝</div>
+
+    <!-- Console Virtuelle -->
+    <div class="w-full max-w-lg bg-white game-border overflow-hidden relative flex flex-col h-[780px]">
+        
+        <!-- ÉCRAN D'ACCUEIL -->
+        <div id="start-screen" class="overlay">
+            <div class="text-8xl mb-6 character-bounce">🍳</div>
+            <h1 class="text-4xl font-bold text-slate-800 mb-1 leading-none">AMANDIER<br>CHEF</h1>
+            <p class="text-xs font-bold text-pink-500 uppercase tracking-widest mb-8">Entraînement à la proporionalité</p>
+            
+            
+            <!-- Remplacez le bloc des boutons par celui-ci dans proportionnalite_v12.html -->
+            <div class="w-full space-y-4 px-4">
+                <input type="text" id="chef-name-input" placeholder="Ton nom de Chef..." class="w-full p-4 text-center font-bold text-xl outline-none">
+
+                <!-- Nouvelle zone ajoutée ici -->
+                <div class="text-left ml-1">
+                    <label class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Nombre de clients</label>
+                </div>
+                
+                <div class="grid grid-cols-3 gap-2">
+                    <button onclick="setLevel(10, this)" class="lvl-btn toma-btn py-2 text-xs selected">10</button>
+                    <button onclick="setLevel(20, this)" class="lvl-btn toma-btn py-2 text-xs">20</button>
+                    <button onclick="setLevel(30, this)" class="lvl-btn toma-btn py-2 text-xs">30</button>
+                </div>
+
+                <button onclick="startGame()" class="w-full toma-btn py-4 text-xl bg-[var(--toma-blue)] text-white">C'est parti !</button>
+            </div>
+
+
+
+
+            <!-- <div class="w-full space-y-4 px-4">
+                <input type="text" id="chef-name-input" placeholder="Ton nom de Chef..." class="w-full p-4 text-center font-bold text-xl outline-none">
+
+                <div class="grid grid-cols-3 gap-2">
+                    <button onclick="setLevel(10, this)" class="lvl-btn toma-btn py-2 text-xs selected">10 Cli.</button>
+                    <button onclick="setLevel(20, this)" class="lvl-btn toma-btn py-2 text-xs">20 Cli.</button>
+                    <button onclick="setLevel(30, this)" class="lvl-btn toma-btn py-2 text-xs">30 Cli.</button>
+                </div>
+
+                <button onclick="startGame()" class="w-full toma-btn py-4 text-xl bg-[var(--toma-blue)] text-white">C'est parti !</button>
+            </div> -->
+        </div>
+
+        <!-- HEADER STATUS -->
+        <div class="bg-[var(--toma-dark)] p-3 flex justify-between items-center px-6 shrink-0">
+            <div class="flex items-center gap-2">
+                <span class="text-xl">⏱️</span>
+                <span id="timer-display" class="font-bold text-white text-lg">00:00</span>
+            </div>
+            <div class="bg-[var(--toma-yellow)] px-3 py-1 rounded-full border-2 border-white">
+                <span id="money-display" class="text-[var(--toma-dark)] font-bold">0.00 €</span>
+            </div>
+        </div>
+
+        <div class="flex-grow flex flex-col relative overflow-hidden bg-white">
+            <!-- Fiche technique néon -->
+            <div class="p-4">
+                <div class="border-4 border-[var(--toma-dark)] p-3 rounded-2xl bg-slate-50 relative">
+                    <span class="absolute -top-3 left-4 bg-[var(--toma-pink)] text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase">Recette</span>
+                    <div id="recipe-content" class="text-sm font-bold text-slate-600 pt-1">Chargement...</div>
+                </div>
+            </div>
+
+            <div class="flex-grow flex flex-col items-center px-4">
+                <!-- Bulle Tamagotchi -->
+                <div id="client-bubble" class="bubble p-5 mb-4 w-full text-center min-h-[140px] flex flex-col items-center justify-center">
+                    <div id="bubble-text" class="text-[var(--toma-dark)] font-bold text-sm text-balance">...</div>
+                    <div id="bubble-reaction" class="hidden text-[var(--toma-pink)] font-bold text-xs mt-2 italic"></div>
+                </div>
+
+                <!-- Zone Personnages -->
+                <div class="flex w-full items-end justify-between px-4 mt-auto pb-10 relative h-32">
+                    <div class="flex flex-col items-center">
+                        <div class="text-6xl mb-1 character-bounce">👨‍🍳</div>
+                        <div class="text-[12px] font-bold px-3 py-1 bg-slate-100 rounded-full border-2 border-slate-300 uppercase tracking-tighter" id="mh-name-tag">CHEF</div>
+                    </div>
+                    <div id="client-area" class="flex flex-col items-center relative">
+                        <div id="client-sprite" class="text-7xl mb-1 character-bounce">❓</div>
+                        <div class="text-[12px] font-bold px-3 py-1 bg-pink-50 text-pink-500 rounded-full border-2 border-pink-200 uppercase tracking-tighter" id="client-name-tag">AMI</div>
+                        <div class="patience-container mt-2"><div id="patience-fill"></div></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel de contrôle -->
+            <div class="bg-slate-50 p-6 rounded-t-[40px] border-t-4 border-[var(--toma-dark)] shadow-[0_-10px_20px_rgba(0,0,0,0.05)]">
+                <div class="flex flex-col gap-3">
+                    <div class="flex justify-between items-center px-1">
+                        <div class="kitchen-note">
+                             <span id="input-label-hint" class="text-base handwritten">Préparer :</span>
+                        </div>
+                        <span id="client-count-ui" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">1 / 10</span>
+                    </div>
+                    
+                    <div class="flex gap-2">
+                        <div class="relative flex-grow">
+                            <input type="number" step="0.01" id="ans-input" placeholder="0.00" class="w-full p-4 text-3xl font-bold text-center outline-none">
+                            <span id="unit-tag" class="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-slate-300 text-sm uppercase"></span>
+                        </div>
+                        <button id="btn-submit" onclick="checkAnswer()" class="toma-btn px-6 text-xl">OK</button>
+                    </div>
+
+                    <div class="flex gap-2">
+                        <button id="btn-hint" onclick="useHint()" class="flex-1 toma-btn py-2 text-[10px] bg-white">Indice (-2€)</button>
+                        <button id="btn-answer" onclick="buyAnswer()" class="flex-1 toma-btn py-2 text-[10px] bg-white">Solution (-20€)</button>
+                    </div>
+                    <div id="feedback" class="h-4 text-center text-xs font-bold"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- FIN DE JEU (PERSONNALISÉE) -->
+        <div id="end-screen" class="overlay hidden">
+            <div id="final-avatar" class="text-9xl mb-2 character-bounce">👨‍🍳</div>
+            <h2 class="text-2xl font-bold text-slate-800 leading-none">SERVICE TERMINÉ</h2>
+            <div id="chef-title-tag" class="bg-[var(--toma-pink)] text-white px-4 py-1 rounded-full text-[10px] font-bold mt-2 uppercase tracking-widest">Grand Chef d'Amandier</div>
+            
+            <div class="w-full px-4 mt-6">
+                <div class="bg-[#fff9c4] border-4 border-black p-5 rounded-[20px] shadow-[8px_8px_0px_#2B2D42] relative rotate-1">
+                    <div class="absolute -top-3 -right-2 bg-red-500 text-white p-1 rounded-md text-[8px] font-bold rotate-12">TOTAL</div>
+                    
+                    <div class="text-left space-y-2 mb-4">
+                        <div class="flex justify-between border-b border-black/10 pb-1">
+                            <span class="text-xs font-bold text-slate-400 uppercase">Chef</span>
+                            <span id="final-chef-name" class="text-sm font-bold text-slate-800">...</span>
+                        </div>
+                        <div class="flex justify-between border-b border-black/10 pb-1">
+                            <span class="text-xs font-bold text-slate-400 uppercase">Temps</span>
+                            <span id="final-time" class="text-sm font-bold text-slate-800">...</span>
+                        </div>
+                        <div class="flex justify-between border-b border-black/10 pb-1">
+                            <span class="text-xs font-bold text-slate-400 uppercase">Bonus</span>
+                            <span id="time-score-tag" class="text-sm font-bold text-green-600">...</span>
+                        </div>
+                    </div>
+
+                    <div id="final-money" class="text-5xl font-bold text-slate-800 mb-1">0.00 €</div>
+                    <div id="final-stats" class="text-[10px] font-bold text-slate-500 uppercase tracking-tighter">10 Clients Servis</div>
+                    
+                    <!-- Critique IA -->
+                    <div class="mt-4 pt-4 border-t-2 border-dashed border-black/20">
+                        <div class="text-[10px] font-bold text-slate-400 uppercase mb-1">Note du Critique :</div>
+                        <div id="ai-critique" class="text-sm handwritten text-slate-700 italic leading-tight">...</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-3 w-full px-4 mt-8">
+                <button onclick="shareResult()" class="flex-1 toma-btn py-4 text-xs bg-white">Partager le score</button>
+                <button onclick="location.reload()" class="flex-1 toma-btn py-4 text-xs">Recommencer</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const apiKey = "";
+        let money = 0;
+        let chefName = "CHEF";
+        let clientsServed = 0;
+        let totalClients = 10;
+        let currentLevel = {};
+        let startTime = null;
+        let timerInterval = null;
+        let patienceTimer = null;
+        let patienceVal = 100;
+        let hintUsedInThisTurn = false;
+        let answerUsedInThisTurn = false;
+
+        const animals = ['🐱', '🐰', '🐼', '🐧', '🐻', '🐥', '🦄', '🐹', '🦦', '🦊'];
+        const studentNames = ["Léo", "Maya", "Hugo", "Zoé", "Tom", "Léa", "Axel", "Inès", "Paul", "Clara"];
+        
+        const dishDatabase = [
+            { dish: "Smoothie Fraise", ing: "Baies", units: ["g"], minQty: 150, maxQty: 300, for: 7 },
+            { dish: "Bol Ramen", ing: "Bouillon", units: ["ml", "cl"], minQty: 400, maxQty: 600, for: 3 },
+            { dish: "Gâteau Nuage", ing: "Sucre", units: ["g"], minQty: 100, maxQty: 200, for: 8 },
+            { dish: "Pizza Kawaii", ing: "Fromage", units: ["g"], minQty: 200, maxQty: 350, for: 4 },
+            { dish: "Bubble Tea", ing: "Perles", units: ["g"], minQty: 50, maxQty: 120, for: 3 },
+            { dish: "Pizzas Regina", ing: "Farine", units: ["g", "kg"], minQty: 400, maxQty: 600, for: 4 },
+            { dish: "Burgers Gourmet", ing: "Viande", units: ["g", "kg"], minQty: 300, maxQty: 500, for: 2 },
+            { dish: "Crêpes Suzette", ing: "Lait", units: ["ml", "cl", "L"], minQty: 500, maxQty: 800, for: 6 },
+            { dish: "Sushi Rolls", ing: "Saumon", units: ["g", "kg"], minQty: 200, maxQty: 400, for: 2 },
+            { dish: "Cookies Pépites", ing: "Chocolat", units: ["g"], minQty: 100, maxQty: 250, for: 12 },
+            { dish: "Tacos Grill", ing: "Poulet", units: ["g", "kg"], minQty: 350, maxQty: 550, for: 3 },
+            { dish: "Risottos", ing: "Riz", units: ["g", "kg"], minQty: 150, maxQty: 300, for: 2 },
+            { dish: "Tiramisu", ing: "Mascarpone", units: ["g"], minQty: 250, maxQty: 500, for: 6 },
+            { dish: "Mojitos Frais", ing: "Sirop de canne", units: ["cl", "ml"], minQty: 10, maxQty: 30, for: 4 },
+            { dish: "Crêpes Bretonnes", ing: "Lait entier", units: ["ml", "cl", "L"], minQty: 500, maxQty: 800, for: 6 },
+            { dish: "Sushi Rolls", ing: "Riz vinaigré", units: ["g", "kg"], minQty: 200, maxQty: 400, for: 2 },
+            { dish: "Cookies Choco", ing: "Pépites", units: ["g"], minQty: 100, maxQty: 250, for: 8 },
+            { dish: "Smoothies Baies", ing: "Yogourt", units: ["g", "cl"], minQty: 150, maxQty: 300, for: 2 },
+            { dish: "Lemonades", ing: "Jus de citron", units: ["cl", "ml"], minQty: 20, maxQty: 50, for: 4 },
+            { dish: "Pâtes Carbo", ing: "Crème fraîche", units: ["cl", "ml"], minQty: 20, maxQty: 40, for: 4 },
+            { dish: "Quiches Lorraine", ing: "Lait", units: ["cl", "ml"], minQty: 25, maxQty: 50, for: 6 },
+            { dish: "Gâteaux Yaourt", ing: "Sucre", units: ["g", "kg"], minQty: 120, maxQty: 200, for: 8 },
+            { dish: "Salades César", ing: "Sauce", units: ["ml", "cl"], minQty: 80, maxQty: 150, for: 2 },
+            { dish: "Mousses Choco", ing: "Chocolat noir", units: ["g"], minQty: 150, maxQty: 250, for: 4 },
+            { dish: "Gratins Dauphinois", ing: "Pommes de terre", units: ["kg", "g"], minQty: 1.5, maxQty: 2.5, for: 6 },
+            { dish: "Tacos Poulet", ing: "Épices", units: ["g"], minQty: 5, maxQty: 15, for: 4 },
+            { dish: "Risottos", ing: "Bouillon", units: ["ml", "cl", "L"], minQty: 600, maxQty: 900, for: 3 },
+            { dish: "Brownies", ing: "Beurre", units: ["g"], minQty: 100, maxQty: 200, for: 8 },
+            { dish: "Soupes Potiron", ing: "Crème", units: ["cl", "ml"], minQty: 10, maxQty: 25, for: 4 },
+            { dish: "Woks Boeuf", ing: "Sauce soja", units: ["ml", "cl"], minQty: 5, maxQty: 15, for: 2 },
+            { dish: "Nems Porc", ing: "Farce", units: ["g", "kg"], minQty: 400, maxQty: 800, for: 4 },
+            { dish: "Omelettes", ing: "Lait", units: ["cl"], minQty: 5, maxQty: 10, for: 2 },
+            { dish: "Muffins Myrtilles", ing: "Farine", units: ["g"], minQty: 200, maxQty: 350, for: 6 },
+            { dish: "Paellas", ing: "Riz", units: ["g", "kg"], minQty: 300, maxQty: 500, for: 4 },
+            { dish: "Couscous", ing: "Semoule", units: ["g", "kg"], minQty: 250, maxQty: 450, for: 4 },
+            { dish: "Hot Dogs", ing: "Ketchup", units: ["cl", "ml"], minQty: 50, maxQty: 100, for: 10 },
+            { dish: "Lasagnes", ing: "Béchamel", units: ["ml", "cl", "L"], minQty: 400, maxQty: 700, for: 6 },
+            { dish: "Tiramisus", ing: "Mascarpone", units: ["g"], minQty: 250, maxQty: 500, for: 6 },
+            { dish: "Galettes Rois", ing: "Frangipane", units: ["g"], minQty: 300, maxQty: 500, for: 8 },
+            { dish: "Ratatouilles", ing: "Huile d'olive", units: ["cl", "ml"], minQty: 5, maxQty: 15, for: 4 },
+            { dish: "Milkshakes", ing: "Glace vanille", units: ["g", "cl"], minQty: 100, maxQty: 250, for: 2 },
+            { dish: "Tartes aux Pommes", ing: "Compote", units: ["g"], minQty: 200, maxQty: 400, for: 6 },
+            { dish: "Guacamole", ing: "Avocats", units: ["pce"], minQty: 2, maxQty: 5, for: 4 },
+            { dish: "Cannelés", ing: "Rhum", units: ["cl"], minQty: 2, maxQty: 5, for: 12 },
+            { dish: "Beignets", ing: "Sucre glace", units: ["g"], minQty: 30, maxQty: 60, for: 10 },
+            { dish: "Macarons", ing: "Poudre d'amande", units: ["g"], minQty: 125, maxQty: 250, for: 12 }
+        ];
+
+        // async function callGemini(prompt, systemPrompt) {
+        //     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        //     try {
+        //         const response = await fetch(url, {
+        //             method: 'POST',
+        //             headers: { 'Content-Type': 'application/json' },
+        //             body: JSON.stringify({
+        //                 contents: [{ parts: [{ text: prompt }] }],
+        //                 systemInstruction: { parts: [{ text: systemPrompt }] }
+        //             })
+        //         });
+        //         const data = await response.json();
+        //         return data.candidates?.[0]?.content?.parts?.[0]?.text;
+        //     } catch (e) { return null; }
+        // }
+        async function callGemini(prompt, systemPrompt) {
+            const apiKey = ""; // La clé est injectée par l'environnement
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            
+            // Configuration du retry (Exponentiel backoff)
+            const maxRetries = 5;
+            const delays = [1000, 2000, 4000, 8000, 16000];
+
+            for (let i = 0; i <= maxRetries; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }],
+                            systemInstruction: { parts: [{ text: systemPrompt }] }
+                        })
+                    });
+
+                    if (!response.ok) {
+                        // Si on a une erreur 429 (Too Many Requests), on attend et on recommence
+                        if (response.status === 429 && i < maxRetries) {
+                            await new Promise(res => setTimeout(res, delays[i]));
+                            continue;
+                        }
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                    
+                    if (text) return text;
+                    throw new Error("Format de réponse invalide");
+
+                } catch (e) {
+                    if (i === maxRetries) {
+                        console.error("Échec définitif après retries:", e);
+                        return "Un service impeccable, digne des plus grandes tables !";
+                    }
+                    // Attendre avant la prochaine tentative pour les erreurs génériques
+                    await new Promise(res => setTimeout(res, delays[i]));
+                }
+            }
+        }
+
+        function showFloatAnimation(amount, isNegative = false) {
+            const container = document.getElementById('client-area');
+            const float = document.createElement('div');
+            float.className = isNegative ? 'cost-float' : 'tip-float';
+            float.innerText = (isNegative ? '-' : '+') + Math.abs(amount).toFixed(2) + " €";
+            container.appendChild(float);
+            setTimeout(() => float.remove(), 1200);
+        }
+
+        async function updateBubble(mode, lastAns = null) {
+            const textEl = document.getElementById('bubble-text');
+            const reactEl = document.getElementById('bubble-reaction');
+            
+            if (mode === 'order') {
+                reactEl.classList.add('hidden');
+                textEl.innerHTML = `Je veux des ${currentLevel.dish} pour ${currentLevel.targetPeople} personnes !`;
+                // textEl.innerHTML = `Coucou ! Je suis ${currentLevel.clientName}. Pour ${currentLevel.targetPeople} personnes, il me faut combien de ${currentLevel.dish} ?`;
+            } else if (mode === 'hint') {
+                reactEl.classList.remove('hidden');
+                reactEl.innerText = "💡 Aide-toi du tableau !";
+                textEl.innerHTML = `<div class='text-[10px] grid grid-cols-2 gap-1 border-2 border-black p-2 rounded-lg font-mono'>
+                    <div class='bg-slate-100 p-1'>Pers.</div><div class='bg-slate-100 p-1'>${currentLevel.unit}</div>
+                    <div>${currentLevel.basePeople}</div><div>${currentLevel.baseIng}</div>
+                    <div class='font-bold text-pink-500'>${currentLevel.targetPeople}</div><div class='font-bold text-pink-500'>?</div>
+                </div>`;
+            } else {
+                const isCorrect = Math.abs(lastAns - currentLevel.correct) < 0.015;
+                reactEl.innerText = isCorrect ? "Miam, merci ! ✨" : "Oups, c'est raté... 🍩";
+                reactEl.classList.remove('hidden');
+            }
+        }
+
+        function setLevel(count, btn) {
+            totalClients = count;
+            document.querySelectorAll('.lvl-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+        }
+
+        function startGame() {
+            chefName = document.getElementById('chef-name-input').value.trim().toUpperCase() || "CHEF";
+            document.getElementById('mh-name-tag').innerText = chefName;
+            document.getElementById('start-screen').classList.add('hidden');
+            startTime = Date.now();
+            timerInterval = setInterval(() => {
+                const sec = Math.floor((Date.now() - startTime) / 1000);
+                document.getElementById('timer-display').innerText = `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+            }, 1000);
+            generateLevel();
+        }
+
+        function generateLevel() {
+            if (clientsServed >= totalClients) return endGame();
+            
+            hintUsedInThisTurn = false;
+            answerUsedInThisTurn = false;
+            document.getElementById('btn-hint').disabled = false;
+            document.getElementById('btn-answer').disabled = false;
+
+            const template = dishDatabase[Math.floor(Math.random() * dishDatabase.length)];
+            const unit = template.units[Math.floor(Math.random() * template.units.length)];
+            const targetPeople = Math.floor(Math.random() * 12) + 2;
+            
+            if (targetPeople === template.for) return generateLevel();
+
+            currentLevel = {
+                dish: template.dish,
+                ing: template.ing,
+                unit: unit,
+                basePeople: template.for,
+                baseIng: parseFloat((Math.random() * (template.maxQty - template.minQty) + template.minQty).toFixed(0)),
+                targetPeople,
+                correct: 0,
+                clientName: studentNames[Math.floor(Math.random() * studentNames.length)],
+                clientAvatar: animals[Math.floor(Math.random() * animals.length)]
+            };
+            currentLevel.correct = parseFloat(((currentLevel.baseIng * targetPeople) / currentLevel.basePeople).toFixed(2));
+
+            updateUI();
+            startPatience();
+            updateBubble('order');
+        }
+
+        function updateUI() {
+            document.getElementById('client-count-ui').innerText = `${clientsServed + 1} / ${totalClients}`;
+            document.getElementById('recipe-content').innerHTML = `Base ${currentLevel.basePeople} pers. = <span class='text-[var(--toma-pink)]'>${currentLevel.baseIng}${currentLevel.unit}</span> de ${currentLevel.ing}`;
+            document.getElementById('unit-tag').innerText = currentLevel.unit;
+            
+            // Mise à jour de la kitchen-note (agrardie comme demandé précédemment)
+            document.getElementById('input-label-hint').innerText = `${currentLevel.ing} (${currentLevel.unit})`;
+            
+            document.getElementById('ans-input').value = "";
+            document.getElementById('feedback').innerText = "";
+            document.getElementById('client-sprite').innerText = currentLevel.clientAvatar;
+            document.getElementById('client-name-tag').innerText = currentLevel.clientName.toUpperCase();
+            document.getElementById('ans-input').focus();
+        }
+
+        function startPatience() {
+            clearInterval(patienceTimer);
+            patienceVal = 100;
+            patienceTimer = setInterval(() => {
+                patienceVal -= 0.4;
+                document.getElementById('patience-fill').style.width = Math.max(0, patienceVal) + "%";
+                if (patienceVal <= 0) clearInterval(patienceTimer);
+            }, 200);
+        }
+
+        async function checkAnswer() {
+            const val = parseFloat(document.getElementById('ans-input').value);
+            if (isNaN(val)) return;
+
+            const isCorrect = Math.abs(val - currentLevel.correct) < 0.015;
+            updateBubble('reaction', val);
+
+            if (isCorrect) {
+                const gain = (answerUsedInThisTurn ? 0 : (10 + patienceVal/10));
+                if (gain > 0) {
+                    money += gain;
+                    showFloatAnimation(gain);
+                }
+                clientsServed++;
+                document.getElementById('money-display').innerText = `${money.toFixed(2)} €`;
+                document.getElementById('feedback').innerText = "SUPER ! ✨";
+                document.getElementById('feedback').style.color = "var(--toma-blue)";
+                setTimeout(generateLevel, 1500);
+            } else {
+                document.getElementById('feedback').innerText = "Réessaie ! ❌";
+                document.getElementById('feedback').style.color = "var(--toma-pink)";
+            }
+        }
+
+        function useHint() {
+            if (hintUsedInThisTurn) return;
+            money -= 2;
+            hintUsedInThisTurn = true;
+            document.getElementById('btn-hint').disabled = true;
+            document.getElementById('money-display').innerText = `${money.toFixed(2)} €`;
+            showFloatAnimation(2, true);
+            updateBubble('hint');
+        }
+
+        function buyAnswer() {
+            if (answerUsedInThisTurn) return;
+            money -= 20;
+            answerUsedInThisTurn = true;
+            document.getElementById('btn-answer').disabled = true;
+            document.getElementById('money-display').innerText = `${money.toFixed(2)} €`;
+            showFloatAnimation(money, true);
+            document.getElementById('ans-input').value = currentLevel.correct;
+        }
+
+        function endGame() {
+            clearInterval(timerInterval);
+            clearInterval(patienceTimer);
+            const totalSec = Math.floor((Date.now() - startTime) / 1000);
+            const targetTime = (totalClients / 10) * 180;
+            const timeBonus = Math.max(0, targetTime - totalSec);
+            const finalScore = (money + timeBonus).toFixed(2);
+
+            document.getElementById('end-screen').classList.remove('hidden');
+            document.getElementById('final-chef-name').innerText = chefName;
+            document.getElementById('final-time').innerText = document.getElementById('timer-display').innerText;
+            document.getElementById('final-money').innerText = `${finalScore} €`;
+            document.getElementById('time-score-tag').innerText = `${targetTime.toFixed(0)}-${totalSec.toFixed(0)} =${timeBonus.toFixed(0)} €`;
+            document.getElementById('final-stats').innerText = `${totalClients} CLIENTS SERVIS`;
+            
+            // Attribution d'un titre selon le score
+            let title = "Commis de cuisine";
+            if(finalScore > 150) title = "Grand Chef Étoilé";
+            else if(finalScore > 80) title = "Chef de Brigade";
+            document.getElementById('chef-title-tag').innerText = title;
+
+            getFinalCritique(finalScore);
+        }
+
+        async function getFinalCritique(score) {
+            const text = await callGemini(`Fais un mini compliment de chef Tamagotchi (très court, 2 phrases max) pour un score final de ${score}€. Utilise un vocabulaire de cuisine mignonne.`, "Tu es un critique gastronomique adorable.");
+            document.getElementById('ai-critique').innerText = text || "Un service impeccable, digne des plus grandes tables !";
+            
+        }
+
+        function shareResult() {
+            const score = document.getElementById('final-money').innerText;
+            const time = document.getElementById('timer-display').innerText;
+            const text = `👨‍🍳 Amandier Chef : Service Terminé !\n👤 Chef : ${chefName}\n👥 Clients : ${totalClients}\n💰 Caisse : ${score}\n⏱️ Temps : ${time}\nViens tester ton agilité mathématique !`;
+            
+            if (navigator.share) {
+                navigator.share({ title: 'Amandier Chef Challenge', text: text, url: window.location.href }).catch(() => copyToClipboard(text));
+            } else {
+                copyToClipboard(text);
+            }
+        }
+
+        function copyToClipboard(text) {
+            const dummy = document.createElement("textarea");
+            document.body.appendChild(dummy);
+            dummy.value = text;
+            dummy.select();
+            document.execCommand("copy");
+            document.body.removeChild(dummy);
+            alert("Bilan copié !");
+        }
+
+        
+    </script>
+</body>
+</html>
